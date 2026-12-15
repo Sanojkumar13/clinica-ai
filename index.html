@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClinicaAI — AI Clinical Scribe & EHR Assistant</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState } = React;
+
+    const PATIENTS = [
+      {
+        id: "P-101",
+        name: "Aarav Sharma",
+        age: 34,
+        gender: "Male",
+        allergies: "Penicillin",
+        condition: "Viral Fever & Throat Pain",
+        sampleTranscript:
+          "Doctor: Aapko kab se bukhar hai? Patient: 3 din se halki thand ke saath bukhar aur gale mein dard hai. Doctor: BP 120/80 mmHg hai aur temperature 100.4°F hai, gala thoda laal hai. Viral pharyngitis lag raha hai, paani zyada piyein, aaram karein aur bukhar ke liye paracetamol lein. 3 din mein dobara dikhayein."
+      },
+      {
+        id: "P-102",
+        name: "Meera Nair",
+        age: 52,
+        gender: "Female",
+        allergies: "None",
+        condition: "Hypertension Follow-up",
+        sampleTranscript:
+          "Doctor: BP ki dawai regularity se le rahe hain? Patient: Haan roz subah lete hain, chakkar nahi aaya. Doctor: Aaj BP 134/84 mmHg hai. Namak kam rakhein, roz 30 minute walk karein aur wahi dawai jaari rakhein. 1 mahine baad checkup karein."
+      }
+    ];
+
+    function buildSoapFromTranscript(transcript, patient) {
+      return {
+        subjective: `${patient.name} (${patient.age}y/${patient.gender}) reports symptoms from visit notes: "${transcript.trim()}" Known allergies: ${patient.allergies}.`,
+        objective: `Vitals & clinical observations extracted from consultation notes for ${patient.condition}.`,
+        assessment: `Primary clinical focus: ${patient.condition}. Requires clinician review to confirm diagnosis and exclude red flags.`,
+        plan: `Follow clinician advice documented in consultation, monitor symptoms, adhere to prescribed care plan, and return early if condition worsens.`,
+        followUps: [
+          "Schedule follow-up visit as advised by treating doctor",
+          "Seek urgent care if high fever, chest pain, or breathing difficulty occurs"
+        ]
+      };
+    }
+
+    function App() {
+      const [role, setRole] = useState("DOCTOR");
+      const [selectedPatientId, setSelectedPatientId] = useState(PATIENTS[0].id);
+      const [transcript, setTranscript] = useState(PATIENTS[0].sampleTranscript);
+      const [soap, setSoap] = useState(null);
+      const [status, setStatus] = useState("DRAFT");
+      const [auditLogs, setAuditLogs] = useState([
+        { id: 1, time: "Just now", actor: "SYSTEM", action: "Workspace initialized" }
+      ]);
+
+      const patient = PATIENTS.find((p) => p.id === selectedPatientId) || PATIENTS[0];
+
+      const addLog = (action) => {
+        const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        setAuditLogs((prev) => [
+          { id: Date.now() + Math.random(), time: now, actor: role, action },
+          ...prev
+        ]);
+      };
+
+      const handleSelectPatient = (p) => {
+        setSelectedPatientId(p.id);
+        setTranscript(p.sampleTranscript);
+        setSoap(null);
+        setStatus("DRAFT");
+        addLog(`Selected patient ${p.name} (${p.id})`);
+      };
+
+      const handleGenerateSoap = () => {
+        if (!transcript.trim()) return;
+        const generated = buildSoapFromTranscript(transcript, patient);
+        setSoap(generated);
+        setStatus("DRAFT");
+        addLog(`Generated SOAP draft for ${patient.name}`);
+      };
+
+      const handleApprove = () => {
+        if (!soap) return;
+        if (role !== "DOCTOR") {
+          addLog(`Blocked approval attempt (only DOCTOR can approve)`);
+          return;
+        }
+        setStatus("APPROVED");
+        addLog(`Approved clinical note for ${patient.name}`);
+      };
+
+      const canEditSoap = role === "DOCTOR";
+
+      return (
+        <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
+          {/* Top Bar */}
+          <header className="flex flex-wrap items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-2xl p-4">
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold text-emerald-400">ClinicaAI</h1>
+              <p className="text-xs sm:text-sm text-slate-400">AI Clinical Scribe & Structured EHR Assistant</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-400">Role:</span>
+              {["DOCTOR", "NURSE", "ADMIN"].map((r) => (
+                <button
+                  key={r}
+                  onClick={() => {
+                    setRole(r);
+                    addLog(`Switched role to ${r}`);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    role === r
+                      ? "bg-emerald-500 text-slate-950"
+                      : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          </header>
+
+          {/* Main Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Left: Patients */}
+            <section className="lg:col-span-3 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">Patients</h2>
+              <div className="space-y-2">
+                {PATIENTS.map((p) => {
+                  const active = p.id === patient.id;
+                  return (
+                    <button
+                      key={p.id}
+                      onClick={() => handleSelectPatient(p)}
+                      className={`w-full text-left p-3 rounded-xl border transition ${
+                        active
+                          ? "bg-emerald-500/10 border-emerald-500 text-white"
+                          : "bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700"
+                      }`}
+                    >
+                      <div className="font-semibold text-sm">{p.name}</div>
+                      <div className="text-xs text-slate-400">{p.id} • {p.age}y • {p.gender}</div>
+                      <div className="text-xs text-emerald-400/90 mt-1">{p.condition}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Center: Transcript & SOAP */}
+            <section className="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-semibold text-base text-white">Consultation Transcript</h2>
+                  <p className="text-xs text-slate-400">Allergy: {patient.allergies}</p>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                    status === "APPROVED"
+                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                      : "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                  }`}
+                >
+                  {status}
+                </span>
+              </div>
+
+              <textarea
+                rows="4"
+                value={transcript}
+                onChange={(e) => setTranscript(e.target.value)}
+                className="w-full rounded-xl bg-slate-950 border border-slate-800 p-3 text-sm text-slate-100 focus:outline-none focus:border-emerald-500"
+                placeholder="Doctor aur patient ki baat-cheet yahan likhein ya paste karein..."
+              />
+
+              <div className="flex flex-wrap gap-3">
+                <button
+                  onClick={handleGenerateSoap}
+                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition"
+                >
+                  Generate SOAP Note
+                </button>
+                {soap && (
+                  <button
+                    onClick={handleApprove}
+                    className={`px-4 py-2 rounded-xl font-semibold text-sm transition ${
+                      role === "DOCTOR"
+                        ? "bg-sky-500 hover:bg-sky-400 text-slate-950"
+                        : "bg-slate-800 text-slate-400 cursor-not-allowed"
+                    }`}
+                  >
+                    Approve Note
+                  </button>
+                )}
+              </div>
+
+              {role !== "DOCTOR" && soap && (
+                <p className="text-xs text-amber-300">
+                  Note: Sirf <strong>DOCTOR</strong> role hi SOAP note edit ya approve kar sakta hai.
+                </p>
+              )}
+
+              {soap && (
+                <div className="space-y-3 pt-2 border-t border-slate-800">
+                  <h3 className="text-sm font-semibold text-emerald-400">Structured SOAP Note</h3>
+                  {[
+                    ["Subjective", "subjective"],
+                    ["Objective", "objective"],
+                    ["Assessment", "assessment"],
+                    ["Plan", "plan"]
+                  ].map(([label, key]) => (
+                    <div key={key} className="space-y-1">
+                      <label className="text-xs font-semibold text-slate-300">{label}</label>
+                      <textarea
+                        rows="2"
+                        disabled={!canEditSoap}
+                        value={soap[key]}
+                        onChange={(e) => setSoap({ ...soap, [key]: e.target.value })}
+                        className="w-full rounded-xl bg-slate-950 border border-slate-800 p-2.5 text-xs sm:text-sm text-slate-200 disabled:opacity-70"
+                      />
+                    </div>
+                  ))}
+                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+                    <div className="text-xs font-semibold text-slate-300 mb-1">Follow-up Tasks</div>
+                    <ul className="list-disc list-inside text-xs text-slate-400 space-y-1">
+                      {soap.followUps.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Right: Audit Log */}
+            <section className="lg:col-span-3 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">Audit Log</h2>
+              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                {auditLogs.map((log) => (
+                  <div key={log.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs">
+                    <div className="flex justify-between text-slate-400 mb-0.5">
+                      <span className="font-semibold text-emerald-400">{log.actor}</span>
+                      <span>{log.time}</span>
+                    </div>
+                    <div className="text-slate-200">{log.action}</div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
